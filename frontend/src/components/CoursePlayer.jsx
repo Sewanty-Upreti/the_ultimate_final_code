@@ -1,263 +1,222 @@
-﻿import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect, useCallback } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import Layout from '../components/Layout';
 import api from '../api';
+import { FaArrowLeft, FaArrowRight, FaCheckCircle, FaSpinner } from 'react-icons/fa';
 
-const CoursePlayer = ({ courseId, courseTitle, onBack }) => {
+const CoursePlayer = () => {
+    const { courseId } = useParams();
+    const navigate = useNavigate();
     const [course, setCourse] = useState(null);
     const [currentModuleIndex, setCurrentModuleIndex] = useState(0);
     const [progress, setProgress] = useState(0);
     const [loading, setLoading] = useState(true);
-    const [error, setError] = useState(null);
+    const [justCompleted, setJustCompleted] = useState(false);
+    const user = JSON.parse(localStorage.getItem('user') || '{}');
 
-    useEffect(() => {
-        loadCourse();
-    }, [courseId]);
-
-    useEffect(() => {
-        if (course) {
-            loadEnrollment();
-        }
-    }, [course]);
-
-    const loadCourse = async () => {
+    const fetchCourse = useCallback(async () => {
         try {
             const response = await api.get(`/courses/${courseId}`);
             setCourse(response.data);
-            setLoading(false);
         } catch (error) {
-            console.error('Error loading course:', error);
-            setError('Failed to load course content');
-            setLoading(false);
+            console.error('Error:', error);
         }
-    };
+    }, [courseId]);
 
-    const loadEnrollment = async () => {
+    const fetchEnrollment = useCallback(async () => {
         try {
             const response = await api.get('/courses/my/enrolled');
-            const enrollmentData = response.data.find(e => e.id === courseId);
-            if (enrollmentData) {
-                setProgress(enrollmentData.progress_percentage || 0);
-                if (enrollmentData.last_module && course?.modules) {
-                    const moduleIndex = course.modules.findIndex(m => m.id === enrollmentData.last_module);
-                    if (moduleIndex !== -1) setCurrentModuleIndex(moduleIndex);
+            const enrollment = response.data.find(e => e.id === parseInt(courseId));
+            if (enrollment) {
+                setProgress(enrollment.progress_percentage);
+                if (enrollment.last_module) {
+                    setCurrentModuleIndex(enrollment.last_module);
+                }
+                if (enrollment.completion_status === 'completed') {
+                    setJustCompleted(true);
                 }
             }
         } catch (error) {
-            console.error('Error loading enrollment:', error);
+            console.error('Error:', error);
+        } finally {
+            setLoading(false);
         }
-    };
+    }, [courseId]);
+
+    useEffect(() => {
+        fetchCourse();
+        fetchEnrollment();
+    }, [fetchCourse, fetchEnrollment]);
 
     const updateProgress = async (moduleId, newProgress) => {
         try {
-            await api.put('/courses/progress', {
-                courseId,
-                moduleId,
-                progress: newProgress
+            const response = await api.put('/courses/progress', { 
+                courseId: parseInt(courseId), 
+                moduleId, 
+                progress: newProgress 
             });
             setProgress(newProgress);
             
-            if (newProgress === 100) {
-                alert('🎉 Congratulations! You completed the course! The skill has been added to your profile and is pending admin verification.');
+            if (response.data.completed) {
+                setJustCompleted(true);
+                alert('Congratulations! You have completed the course! Certificate has been generated and skill has been added to your profile.');
             }
         } catch (error) {
             console.error('Error updating progress:', error);
         }
     };
 
-    const markModuleComplete = () => {
-        if (!course || !course.modules) return;
-        const newProgress = Math.min(100, Math.floor((currentModuleIndex + 1) / course.modules.length * 100));
-        updateProgress(course.modules[currentModuleIndex].id, newProgress);
+    const handleNext = async () => {
+        const modulesCount = course?.modules?.length || 10;
         
-        if (currentModuleIndex < course.modules.length - 1) {
-            setCurrentModuleIndex(currentModuleIndex + 1);
+        if (currentModuleIndex < modulesCount - 1) {
+            const newIndex = currentModuleIndex + 1;
+            setCurrentModuleIndex(newIndex);
+            const newProgress = Math.floor((newIndex + 1) / modulesCount * 100);
+            await updateProgress(course?.modules[newIndex]?.id || newIndex, newProgress);
+        } else if (currentModuleIndex === modulesCount - 1 && progress < 100) {
+            await updateProgress(course?.modules[currentModuleIndex]?.id || currentModuleIndex, 100);
         }
     };
 
-    const goToModule = (index) => {
-        setCurrentModuleIndex(index);
+    const handlePrevious = () => {
+        if (currentModuleIndex > 0) {
+            setCurrentModuleIndex(currentModuleIndex - 1);
+        }
+    };
+
+    const downloadCertificate = () => {
+        const certificateHTML = `
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <style>
+                    body { font-family: 'Georgia', serif; margin: 0; padding: 40px; background: #f0f0f0; }
+                    .certificate { max-width: 800px; margin: 0 auto; background: white; padding: 60px; border: 15px solid #4f46e5; text-align: center; }
+                    h1 { color: #4f46e5; font-size: 42px; margin-bottom: 20px; }
+                    .student-name { font-size: 32px; color: #4f46e5; margin: 30px 0; font-weight: bold; }
+                    .course-name { font-size: 24px; margin: 20px 0; }
+                    .date { margin-top: 40px; color: #666; }
+                </style>
+            </head>
+            <body>
+                <div class="certificate">
+                    <h1>CERTIFICATE OF COMPLETION</h1>
+                    <p>This certificate is proudly presented to</p>
+                    <div class="student-name">${user.name}</div>
+                    <p>for successfully completing the course</p>
+                    <div class="course-name">${course.title}</div>
+                    <div class="date">Date: ${new Date().toLocaleDateString()}</div>
+                </div>
+            </body>
+            </html>
+        `;
+        
+        const win = window.open();
+        win.document.write(certificateHTML);
+        win.document.close();
+        win.print();
     };
 
     if (loading) {
         return (
-            <div className="min-h-screen bg-gray-50">
-                <div className="max-w-7xl mx-auto px-4 py-8">
-                    <button onClick={onBack} className="mb-4 text-indigo-600 hover:text-indigo-800 font-medium">
-                        ← Back to Dashboard
-                    </button>
-                    <div className="bg-white rounded-lg shadow p-12 text-center">
-                        <div className="text-gray-500">Loading course content...</div>
-                    </div>
+            <Layout user={user}>
+                <div className="flex justify-center items-center h-64">
+                    <FaSpinner className="animate-spin text-4xl text-indigo-600" />
+                    <span className="ml-3 text-gray-600">Loading course...</span>
                 </div>
-            </div>
+            </Layout>
         );
     }
 
-    if (error || !course) {
+    if (!course) {
         return (
-            <div className="min-h-screen bg-gray-50">
-                <div className="max-w-7xl mx-auto px-4 py-8">
-                    <button onClick={onBack} className="mb-4 text-indigo-600 hover:text-indigo-800 font-medium">
-                        ← Back to Dashboard
-                    </button>
-                    <div className="bg-white rounded-lg shadow p-12 text-center">
-                        <p className="text-red-500">{error || 'Course not found'}</p>
-                        <button onClick={onBack} className="mt-4 px-4 py-2 bg-indigo-600 text-white rounded-md">
-                            Return to Dashboard
-                        </button>
-                    </div>
+            <Layout user={user}>
+                <div className="text-center py-12">
+                    <h2 className="text-2xl font-bold text-gray-700">Course not found</h2>
+                    <button onClick={() => navigate('/student/dashboard')} className="mt-4 px-4 py-2 bg-indigo-600 text-white rounded-lg">Back to Dashboard</button>
                 </div>
-            </div>
+            </Layout>
         );
     }
 
-    if (!course.modules || course.modules.length === 0) {
+    const modules = course.modules || Array.from({ length: 10 }, (_, i) => ({
+        id: i,
+        title: `Module ${i + 1}`,
+        content: `Content for module ${i + 1}. Complete this to progress.`,
+        module_order: i
+    }));
+
+    const currentModule = modules[currentModuleIndex];
+
+    // Show completion screen
+    if (justCompleted && progress === 100) {
         return (
-            <div className="min-h-screen bg-gray-50">
-                <div className="max-w-7xl mx-auto px-4 py-8">
-                    <button onClick={onBack} className="mb-4 text-indigo-600 hover:text-indigo-800 font-medium">
-                        ← Back to Dashboard
-                    </button>
-                    <div className="bg-white rounded-lg shadow p-12 text-center">
-                        <p className="text-gray-500">No modules found for this course.</p>
-                        <button onClick={onBack} className="mt-4 px-4 py-2 bg-indigo-600 text-white rounded-md">
-                            Return to Dashboard
-                        </button>
+            <Layout user={user}>
+                <div className="max-w-2xl mx-auto mt-20">
+                    <div className="bg-white rounded-2xl shadow-2xl p-8 text-center">
+                        <FaCheckCircle className="text-6xl text-green-500 mx-auto mb-4" />
+                        <h2 className="text-3xl font-bold mb-4">Congratulations, {user.name}!</h2>
+                        <p className="text-gray-600 mb-6">
+                            You have successfully completed <strong>{course.title}</strong>!
+                        </p>
+                        <div className="bg-green-50 p-4 rounded-lg mb-6">
+                            <p className="text-green-700">Certificate generated</p>
+                            <p className="text-green-700">Skill added to your profile</p>
+                        </div>
+                        <div className="space-y-3">
+                            <button onClick={downloadCertificate} className="w-full bg-green-600 text-white py-3 rounded-lg hover:bg-green-700 font-semibold">
+                                Download Certificate
+                            </button>
+                            <button onClick={() => navigate('/profile')} className="w-full bg-indigo-600 text-white py-3 rounded-lg hover:bg-indigo-700 font-semibold">
+                                View My Profile
+                            </button>
+                            <button onClick={() => navigate('/student/dashboard')} className="w-full bg-gray-600 text-white py-3 rounded-lg hover:bg-gray-700 font-semibold">
+                                Browse More Courses
+                            </button>
+                        </div>
                     </div>
                 </div>
-            </div>
+            </Layout>
         );
     }
-
-    const currentModule = course.modules[currentModuleIndex];
-    const totalModules = course.modules.length;
-    const isModuleCompleted = currentModuleIndex < totalModules && currentModuleIndex <= progress / (100 / totalModules);
 
     return (
-        <div className="min-h-screen bg-gray-50">
-            <div className="max-w-7xl mx-auto px-4 py-8">
-                {/* Back Button */}
-                <button 
-                    onClick={onBack} 
-                    className="mb-4 flex items-center gap-2 text-indigo-600 hover:text-indigo-800 font-medium"
-                >
-                    ← Back to Dashboard
-                </button>
-
-                {/* Course Header */}
-                <div className="bg-gradient-to-r from-indigo-600 to-indigo-800 text-white rounded-lg p-6 mb-6">
-                    <h1 className="text-2xl font-bold mb-2">{courseTitle}</h1>
+        <Layout user={user}>
+            <div className="max-w-4xl mx-auto">
+                <div className="bg-white rounded-xl shadow-lg p-6 mb-6">
+                    <button onClick={() => navigate('/student/dashboard')} className="text-indigo-600 hover:text-indigo-800 flex items-center mb-4">
+                        <FaArrowLeft className="mr-2" /> Back to Dashboard
+                    </button>
+                    <h1 className="text-2xl font-bold mb-2">{course.title}</h1>
                     <div className="flex justify-between items-center">
-                        <div className="text-sm opacity-90">
-                            Module {currentModuleIndex + 1} of {totalModules}
-                        </div>
-                        <div className="text-right">
-                            <div className="text-sm">Overall Progress</div>
-                            <div className="text-2xl font-bold">{progress}%</div>
-                            <div className="w-32 bg-white/20 rounded-full h-2 mt-1">
-                                <div className="bg-white rounded-full h-2 transition-all duration-500" style={{ width: `${progress}%` }} />
-                            </div>
-                        </div>
+                        <span className="text-gray-600">Module {currentModuleIndex + 1} of {modules.length}</span>
+                        <span className="text-indigo-600 font-semibold">Progress: {progress}%</span>
+                    </div>
+                    <div className="w-full bg-gray-200 rounded-full h-3 mt-2">
+                        <div className="bg-indigo-600 rounded-full h-3 transition-all duration-500" style={{ width: `${progress}%` }} />
                     </div>
                 </div>
 
-                {/* Module Navigation */}
-                <div className="bg-white rounded-lg shadow mb-6 p-4">
-                    <div className="flex flex-wrap gap-2">
-                        {course.modules.map((module, idx) => (
-                            <button
-                                key={module.id}
-                                onClick={() => goToModule(idx)}
-                                className={`px-3 py-1 rounded-full text-sm transition-colors ${
-                                    idx === currentModuleIndex
-                                        ? 'bg-indigo-600 text-white'
-                                        : idx < currentModuleIndex
-                                        ? 'bg-green-100 text-green-800 hover:bg-green-200'
-                                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                                }`}
-                            >
-                                {idx < currentModuleIndex ? '✓ ' : ''}
-                                Module {idx + 1}
-                            </button>
-                        ))}
+                <div className="bg-white rounded-xl shadow-lg overflow-hidden">
+                    <div className="bg-indigo-600 text-white px-6 py-4">
+                        <h2 className="text-xl font-bold">{currentModule.title}</h2>
                     </div>
-                </div>
-
-                {/* Module Content */}
-                <div className="bg-white rounded-lg shadow-lg overflow-hidden">
-                    <div className="border-b p-4 bg-gray-50">
-                        <h2 className="text-xl font-semibold">{currentModule.title}</h2>
-                    </div>
-                    
-                    <div className="p-6">
-                        <div className="prose max-w-none">
-                            <div className="whitespace-pre-wrap text-gray-700 leading-relaxed">
-                                {currentModule.content}
-                            </div>
-                        </div>
-
-                        {/* Module Completion Button */}
-                        <div className="mt-8 p-4 bg-blue-50 rounded-lg">
-                            <h3 className="font-semibold text-blue-900 mb-2">📝 Module Checkpoint</h3>
-                            <p className="text-sm text-blue-800 mb-3">
-                                {currentModuleIndex < progress / (100 / totalModules) 
-                                    ? '✓ You completed this module! Great job!' 
-                                    : 'Mark this module as complete to track your progress!'}
-                            </p>
-                            {currentModuleIndex >= progress / (100 / totalModules) && (
-                                <button
-                                    onClick={markModuleComplete}
-                                    className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors"
-                                >
-                                    {currentModuleIndex === totalModules - 1 
-                                        ? '🏆 Complete Course & Earn Certificate' 
-                                        : '✓ Mark Module as Complete'}
-                                </button>
-                            )}
-                        </div>
-
-                        {/* Completion Celebration */}
-                        {progress === 100 && (
-                            <div className="mt-6 p-4 bg-green-50 border border-green-200 rounded-lg text-center">
-                                <div className="text-3xl mb-2">🎉 🎓 🏆</div>
-                                <h3 className="font-bold text-green-800 mb-2">Congratulations!</h3>
-                                <p className="text-green-700 mb-3">
-                                    You've completed {courseTitle}! A new skill has been added to your profile.
-                                </p>
-                                <button
-                                    onClick={onBack}
-                                    className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700"
-                                >
-                                    Return to Dashboard
-                                </button>
-                            </div>
-                        )}
-
-                        {/* Navigation Buttons */}
-                        <div className="flex justify-between mt-6 pt-6 border-t">
-                            <button
-                                onClick={() => goToModule(currentModuleIndex - 1)}
-                                disabled={currentModuleIndex === 0}
-                                className={`px-4 py-2 rounded-md transition-colors ${
-                                    currentModuleIndex === 0
-                                        ? 'bg-gray-300 cursor-not-allowed'
-                                        : 'bg-gray-600 hover:bg-gray-700 text-white'
-                                }`}
-                            >
-                                ← Previous Module
+                    <div className="p-8">
+                        <p className="text-gray-700 leading-relaxed text-lg">{currentModule.content}</p>
+                        <div className="flex justify-between mt-8 pt-6 border-t">
+                            <button onClick={handlePrevious} disabled={currentModuleIndex === 0} className={`px-6 py-2 rounded-lg font-semibold flex items-center ${currentModuleIndex === 0 ? 'bg-gray-300 cursor-not-allowed' : 'bg-gray-600 hover:bg-gray-700 text-white'}`}>
+                                <FaArrowLeft className="mr-2" /> Previous
                             </button>
-                            <button
-                                onClick={markModuleComplete}
-                                className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 transition-colors"
-                            >
-                                {currentModuleIndex === totalModules - 1 
-                                    ? '🏆 Complete Course' 
-                                    : 'Next Module →'}
+                            <button onClick={handleNext} className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-semibold flex items-center">
+                                {currentModuleIndex === modules.length - 1 ? 'Complete Course' : 'Next Module'}
+                                <FaArrowRight className="ml-2" />
                             </button>
                         </div>
                     </div>
                 </div>
             </div>
-        </div>
+        </Layout>
     );
 };
 
