@@ -18,34 +18,16 @@ build/
 # IDE files
 .vscode/
 .idea/
-*.swp
-*.swo
-.DS_Store
-
-# OS files
-Thumbs.db
 .DS_Store
 
 # Logs
 logs/
 *.log
 
-# Database
-*.sqlite
-*.db
-
-# Temporary files
-temp/
-tmp/
+# Cache
 .cache/
+*.cache
 
-# Coverage directories
-coverage/
-.nyc_output/
-
-# Optional: Keep your schema but not data
-# backend/schema.sql
-backend/sample-data.sql
-
-# PostgreSQL
-*.pid
+# Temp files
+tmp/
+temp/
