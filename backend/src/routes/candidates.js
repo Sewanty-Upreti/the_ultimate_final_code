@@ -67,4 +67,31 @@ router.put('/skills', authMiddleware, async (req, res) => {
     }
 });
 
+// Get notifications for student
+router.get('/notifications', authMiddleware, async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT * FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 20`,
+            [req.userId]
+        );
+        res.json(result.rows);
+    } catch (error) {
+        console.error('Error fetching notifications:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Mark notification as read
+router.put('/notifications/:id/read', authMiddleware, async (req, res) => {
+    try {
+        await pool.query(
+            `UPDATE notifications SET is_read = true WHERE id = $1 AND user_id = $2`,
+            [req.params.id, req.userId]
+        );
+        res.json({ message: 'Notification marked as read' });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
 module.exports = router;

@@ -15,7 +15,7 @@ const FavouritesPage = () => {
 
     const fetchFavourites = async () => {
         try {
-            const response = await api.get('/favourites');
+            const response = await api.get('/courses/favourites');
             setFavourites(response.data);
         } catch (error) {
             console.error('Error:', error);
